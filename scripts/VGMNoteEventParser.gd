@@ -16,6 +16,8 @@ var events: Array[Dictionary] = []
 var _ym_state: Dictionary = {}
 var _sn_state: Dictionary = {}
 var _time_scale: float = 1.0 / float(VGM_RATE)
+var _live_ym_clock: int = 7670454
+var _live_sn_clock: int = 3579545
 
 func parse_file(path: String) -> Array[Dictionary]:
 	if not FileAccess.file_exists(path):
@@ -110,9 +112,11 @@ func parse_bytes(input: PackedByteArray) -> Array[Dictionary]:
 
 ## Starts a new live decode session. Call once when a VGM playback starts or restarts.
 ## The native playback event sample counter uses the active output sample rate.
-func begin_live_decode(playback_sample_rate: int = 44100) -> void:
+func begin_live_decode(playback_sample_rate: int = 44100, ym_clock: int = 7670454, sn_clock: int = 3579545) -> void:
 	_reset()
 	_time_scale = 1.0 / float(maxi(playback_sample_rate, 1))
+	_live_ym_clock = maxi(ym_clock, 0)
+	_live_sn_clock = maxi(sn_clock, 0)
 
 ## Decodes raw dictionaries returned by VGMStreamPlayback.poll_register_writes().
 ## Decoder chip state is retained between calls, so call begin_live_decode() only once per playback.
@@ -128,9 +132,9 @@ func decode_live_register_writes(raw_writes: Array) -> Array[Dictionary]:
 		var register := int(raw_event.get("register", 0))
 		var value := int(raw_event.get("data", 0))
 		if chip_type == 0:
-			_decode_sn_write(instance, value, sample, 3579545)
+			_decode_sn_write(instance, value, sample, _live_sn_clock)
 		elif chip_type == 2:
-			_decode_ym_write(instance, port, register, value, sample, 7670454)
+			_decode_ym_write(instance, port, register, value, sample, _live_ym_clock)
 	events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a.sample) < int(b.sample)
 	)
