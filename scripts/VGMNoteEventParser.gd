@@ -94,8 +94,6 @@ func parse_bytes(input: PackedByteArray) -> Array[Dictionary]:
 				_decode_sn_write(0, data[pos + 1], sample_position, sn_clock)
 			0x30:
 				_decode_sn_write(1, data[pos + 1], sample_position, sn_clock)
-			0x30:
-				_decode_sn_write(1, data[pos + 1], sample_position, sn_clock)
 			0x52, 0x53:
 				_decode_ym_write(0, command - 0x52, data[pos + 1], data[pos + 2], sample_position, ym_clock)
 			0xa2, 0xa3:
@@ -222,10 +220,12 @@ func _decode_sn_write(instance: int, value: int, sample: int, clock: int) -> voi
 			_push_event("pitch_change", CHIP_SN76489, instance, channel, sample, _sn_note_data(state, channel, clock))
 
 func _sn_note_data(state: Dictionary, channel: int, clock: int) -> Dictionary:
-	var period: int = state.period[channel]
+	var period := 0
 	var frequency := 0.0
-	if clock > 0 and period > 0:
-		frequency = float(clock) / (32.0 * float(period))
+	if channel < 3:
+		period = state.period[channel]
+		if clock > 0 and period > 0:
+			frequency = float(clock) / (32.0 * float(period))
 	var midi := -1
 	if frequency > 0.0:
 		midi = int(round(69.0 + 12.0 * log(frequency / 440.0) / log(2.0)))
