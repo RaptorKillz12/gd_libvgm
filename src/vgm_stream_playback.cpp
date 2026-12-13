@@ -24,6 +24,7 @@ static constexpr double CPU_USAGE_SMOOTHING_SECONDS = 0.5;
 
 void VGMStreamPlayback::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_cpu_usage"), &VGMStreamPlayback::get_cpu_usage);
+	ClassDB::bind_method(D_METHOD("poll_register_writes"), &VGMStreamPlayback::poll_register_writes);
 	ClassDB::bind_method(D_METHOD("get_memory_usage"), &VGMStreamPlayback::get_memory_usage);
 
 	ADD_SIGNAL(MethodInfo("looped", PropertyInfo(Variant::INT, "loop")));
@@ -53,7 +54,11 @@ bool VGMStreamPlayback::init(const Ref<VGMStream> &p_stream) {
 	in_editor = Engine::get_singleton()->is_editor_hint();
 	render_buffer.resize(VGMSong::RENDER_BUFFER_FRAMES * 2);
 	song.player.SetEventCallback(on_player_event, this); // The player outlives song reloads.
-	return song.load(stream->get_data(), sample_rate);
+	const bool loaded = song.load(stream->get_data(), sample_rate);
+	if (loaded && song.player.GetPlayer()->GetPlayerType() == FCC_VGM) {
+		static_cast<VGMPlayer *>(song.player.GetPlayer())->SetRegisterWriteCallback(on_register_write, this);
+	}
+	return loaded;
 }
 
 // Caller holds mutex.
@@ -117,6 +122,10 @@ bool VGMStreamPlayback::restart() {
 	const size_t heap_before = measure_memory ? heap_bytes_in_use() : 0;
 	if (!song.reload()) {
 		return false;
+	}
+	register_write_events.clear();
+	if (song.player.GetPlayer()->GetPlayerType() == FCC_VGM) {
+		static_cast<VGMPlayer *>(song.player.GetPlayer())->SetRegisterWriteCallback(on_register_write, this);
 	}
 	apply_settings(applied);
 	song.player.Start(); // Creates the chip emulators.
@@ -257,6 +266,32 @@ void VGMStreamPlayback::record_cpu_usage(double p_busy_seconds, int32_t p_frames
 }
 
 // Smoothed over about CPU_USAGE_SMOOTHING_SECONDS. A mutex wait is not counted; preemption is.
+void VGMStreamPlayback::on_register_write(void *p_user, UINT32 p_sample, UINT8 p_chip_type, UINT8 p_chip_id, UINT8 p_port, UINT8 p_reg, UINT8 p_data) {
+	VGMStreamPlayback *self = static_cast<VGMStreamPlayback *>(p_user);
+	if (self == nullptr || self->register_write_events.size() >= 65536) {
+		return;
+	}
+	self->register_write_events.push_back(RegisterWriteEvent{ p_sample, p_chip_type, p_chip_id, p_port, p_reg, p_data });
+}
+
+Array VGMStreamPlayback::poll_register_writes() {
+	std::lock_guard<std::mutex> lock(mutex);
+	Array result;
+	for (const RegisterWriteEvent &event : register_write_events) {
+		Dictionary item;
+		item["sample"] = (int64_t)event.sample;
+		item["time"] = (double)event.sample / sample_rate;
+		item["chip_type"] = (int)event.chip_type;
+		item["chip_id"] = (int)event.chip_id;
+		item["port"] = (int)event.port;
+		item["register"] = (int)event.reg;
+		item["data"] = (int)event.data;
+		result.push_back(item);
+	}
+	register_write_events.clear();
+	return result;
+}
+
 double VGMStreamPlayback::get_cpu_usage() const {
 	std::lock_guard<std::mutex> lock(mutex);
 	return active ? cpu_usage : 0.0;
