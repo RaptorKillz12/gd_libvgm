@@ -1,6 +1,9 @@
 name: Build GDExtension Cross Platform Plugin
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       lto_linux:
