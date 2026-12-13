@@ -15,6 +15,7 @@ const CHIP_YM2612: String = "YM2612"
 var events: Array[Dictionary] = []
 var _ym_state: Dictionary = {}
 var _sn_state: Dictionary = {}
+var _time_scale: float = 1.0 / float(VGM_RATE)
 
 func parse_file(path: String) -> Array[Dictionary]:
 	if not FileAccess.file_exists(path):
@@ -24,6 +25,7 @@ func parse_file(path: String) -> Array[Dictionary]:
 
 func parse_bytes(input: PackedByteArray) -> Array[Dictionary]:
 	_reset()
+	_time_scale = 1.0 / float(VGM_RATE)
 	var data := input
 	if data.size() >= 2 and data[0] == 0x1f and data[1] == 0x8b:
 		data = data.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
@@ -106,6 +108,35 @@ func parse_bytes(input: PackedByteArray) -> Array[Dictionary]:
 	parsing_finished.emit(events)
 	return events
 
+## Starts a new live decode session. Call once when a VGM playback starts or restarts.
+## The native playback event sample counter uses the active output sample rate.
+func begin_live_decode(playback_sample_rate: int = 44100) -> void:
+	_reset()
+	_time_scale = 1.0 / float(maxi(playback_sample_rate, 1))
+
+## Decodes raw dictionaries returned by VGMStreamPlayback.poll_register_writes().
+## Decoder chip state is retained between calls, so call begin_live_decode() only once per playback.
+func decode_live_register_writes(raw_writes: Array) -> Array[Dictionary]:
+	events.clear()
+	for raw_event in raw_writes:
+		if typeof(raw_event) != TYPE_DICTIONARY:
+			continue
+		var sample := int(raw_event.get("sample", 0))
+		var chip_type := int(raw_event.get("chip_type", -1))
+		var instance := int(raw_event.get("chip_id", 0))
+		var port := int(raw_event.get("port", 0))
+		var register := int(raw_event.get("register", 0))
+		var value := int(raw_event.get("data", 0))
+		if chip_type == 0:
+			_decode_sn_write(instance, value, sample, 3579545)
+		elif chip_type == 2:
+			_decode_ym_write(instance, port, register, value, sample, 7670454)
+	events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.sample) < int(b.sample)
+	)
+	parsing_finished.emit(events)
+	return events
+
 func get_events() -> Array[Dictionary]:
 	return events
 
@@ -133,7 +164,7 @@ func _push_event(kind: String, chip: String, instance: int, channel: int, sample
 		"instance": instance,
 		"channel": channel,
 		"sample": sample,
-		"time": float(sample) / float(VGM_RATE)
+		"time": float(sample) * _time_scale
 	}
 	for key in extra:
 		item[key] = extra[key]
