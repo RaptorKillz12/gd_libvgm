@@ -181,7 +181,7 @@ func _ym_note_data(state: Dictionary, channel: int, clock: int) -> Dictionary:
 	var block: int = state.block[channel]
 	var frequency := 0.0
 	if clock > 0 and fnum > 0:
-		frequency = float(clock) * float(fnum) * pow(2.0, float(block - 1)) / 144.0
+		frequency = float(clock) * float(fnum) / (144.0 * pow(2.0, float(21 - block)))
 	var midi := -1
 	if frequency > 0.0:
 		midi = int(round(69.0 + 12.0 * log(frequency / 440.0) / log(2.0)))
@@ -236,8 +236,6 @@ func _command_length(command: int) -> int:
 		return 3
 	if command >= 0xa0 and command <= 0xbf:
 		return 3
-	if command >= 0xb0 and command <= 0xbf:
-		return 3
 	if command >= 0xc0 and command <= 0xc8:
 		return 4
 	if command == 0xc9:
@@ -264,7 +262,7 @@ func _command_length(command: int) -> int:
 		return 2
 	if command >= 0x70 and command <= 0x8f:
 		return 1
-	if command == 0x66 or command == 0x62 or command == 0x63:
+	if command == 0x00 or command == 0x66 or command == 0x62 or command == 0x63:
 		return 1
 	if command == 0x61 or command == 0x67 or command == 0x68:
 		return 0
