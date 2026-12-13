@@ -25,6 +25,42 @@ You get it from a release zip (see [Releasing](#releasing)) or by [building](#bu
 Click the assigned stream in the inspector to see its settings.
 For music that keeps playing across scenes, put the player in an autoload scene.
 
+## Live YM2612 / SN76489 register events
+
+The GDExtension exposes raw VGM register writes from the active native playback instance.
+This is useful for visualizers and tools that need chip-level timing instead of analyzing the mixed audio.
+
+`VGMStreamPlayback.poll_register_writes()` returns an array of dictionaries with:
+`sample`, `time`, `chip`, `chip_type`, `chip_id`, `port`, `register`, and `data`.
+
+The repository also includes `scripts/VGMNoteEventParser.gd`, which can decode these raw writes into note and pitch events:
+
+```gdscript
+extends Node
+
+var note_decoder := VGMNoteEventParser.new()
+var playback: AudioStreamPlayback
+
+func _ready() -> void:
+    $AudioStreamPlayer.play()
+    playback = $AudioStreamPlayer.get_stream_playback()
+    note_decoder.begin_live_decode(AudioServer.get_mix_rate())
+
+func _process(_delta: float) -> void:
+    if playback == null:
+        return
+
+    var raw_writes: Array = playback.poll_register_writes()
+    if raw_writes.is_empty():
+        return
+
+    for event in note_decoder.decode_live_register_writes(raw_writes):
+        print(event.type, " ", event.chip, " ch", event.channel,
+            " MIDI=", event.get("midi_note", -1), " t=", event.time)
+```
+
+The live decoder's default chip clocks are provisional. Pass the actual YM2612 and SN76489 clocks to `begin_live_decode(sample_rate, ym_clock, sn_clock)` when those values are known. This API has not yet been validated in a compiled Godot build.
+
 ## Supported chips
 
 Only chips whose emulation code (the "core") has a permissive license (MIT / BSD-3-Clause / ISC) are built in. A song that uses any other chip fails to load, with an error naming the chip.
