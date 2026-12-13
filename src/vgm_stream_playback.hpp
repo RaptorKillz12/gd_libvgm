@@ -3,6 +3,8 @@
 #include <mutex>
 #include <vector>
 
+#include <godot_cpp/variant/array.hpp>
+
 #include <godot_cpp/classes/audio_frame.hpp>
 #include <godot_cpp/classes/audio_stream_playback_resampled.hpp>
 
@@ -35,6 +37,7 @@ public:
 	Variant _get_parameter(const StringName &p_name) const override;
 
 	double get_cpu_usage() const;
+	Array poll_register_writes();
 	int64_t get_memory_usage() const;
 
 protected:
@@ -46,6 +49,16 @@ private:
 		double speed = 1.0; // Multiplies the stream's speed.
 		std::vector<uint32_t> muted_channels; // Per device (missing entries = 0), OR'ed with the stream's masks.
 	};
+
+	struct RegisterWriteEvent {
+		uint32_t sample;
+		uint8_t chip_type;
+		uint8_t chip_id;
+		uint8_t port;
+		uint8_t reg;
+		uint8_t data;
+	};
+	static void on_register_write(void *p_user, UINT32 p_sample, UINT8 p_chip_type, UINT8 p_chip_id, UINT8 p_port, UINT8 p_reg, UINT8 p_data);
 
 	// Library event callback; runs inside Render() with the mutex held.
 	static UINT8 on_player_event(PlayerBase *p_player, void *p_user, UINT8 p_type, void *p_param);
@@ -66,6 +79,7 @@ private:
 	uint64_t applied_parameter_version = 0;
 	VGMStream::PlaybackSettings applied; // Stream settings merged with the parameters.
 	std::vector<int32_t> render_buffer;
+	std::vector<RegisterWriteEvent> register_write_events;
 	uint32_t pending_loop = 0; // Loop number reported by the library, not yet signaled.
 	bool fade_reported = false;
 	uint64_t preview_position = 0; // Frames produced so far by the editor-preview render.
