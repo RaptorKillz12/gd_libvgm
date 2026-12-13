@@ -94,6 +94,8 @@ func parse_bytes(input: PackedByteArray) -> Array[Dictionary]:
 				_decode_sn_write(0, data[pos + 1], sample_position, sn_clock)
 			0x30:
 				_decode_sn_write(1, data[pos + 1], sample_position, sn_clock)
+			0x30:
+				_decode_sn_write(1, data[pos + 1], sample_position, sn_clock)
 			0x52, 0x53:
 				_decode_ym_write(0, command - 0x52, data[pos + 1], data[pos + 2], sample_position, ym_clock)
 			0xa2, 0xa3:
@@ -181,7 +183,7 @@ func _ym_note_data(state: Dictionary, channel: int, clock: int) -> Dictionary:
 	var block: int = state.block[channel]
 	var frequency := 0.0
 	if clock > 0 and fnum > 0:
-		frequency = float(clock) * float(fnum) / (144.0 * pow(2.0, float(21 - block)))
+		frequency = float(clock) * float(fnum) / (144.0 * pow(2.0, float(20 - block)))
 	var midi := -1
 	if frequency > 0.0:
 		midi = int(round(69.0 + 12.0 * log(frequency / 440.0) / log(2.0)))
@@ -258,6 +260,8 @@ func _command_length(command: int) -> int:
 		return 3
 	if command == 0x32:
 		return 2
+	if command == 0x64:
+		return 4
 	if command >= 0x30 and command <= 0x3f:
 		return 2
 	if command >= 0x70 and command <= 0x8f:
