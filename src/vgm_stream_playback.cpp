@@ -53,6 +53,7 @@ bool VGMStreamPlayback::init(const Ref<VGMStream> &p_stream) {
 	sample_rate = (uint32_t)AudioServer::get_singleton()->get_mix_rate();
 	in_editor = Engine::get_singleton()->is_editor_hint();
 	render_buffer.resize(VGMSong::RENDER_BUFFER_FRAMES * 2);
+	register_write_events.reserve(65536);
 	song.player.SetEventCallback(on_player_event, this); // The player outlives song reloads.
 	const bool loaded = song.load(stream->get_data(), sample_rate);
 	if (loaded && song.player.GetPlayer()->GetPlayerType() == FCC_VGM) {
@@ -221,6 +222,7 @@ void VGMStreamPlayback::_seek(double p_position) {
 		if (!active) {
 			return;
 		}
+		register_write_events.clear();
 		seek_to(p_position);
 	}
 	prefilling = true;
@@ -280,7 +282,8 @@ Array VGMStreamPlayback::poll_register_writes() {
 	for (const RegisterWriteEvent &event : register_write_events) {
 		Dictionary item;
 		item["sample"] = (int64_t)event.sample;
-		item["time"] = (double)event.sample / sample_rate;
+		item["time"] = (double)event.sample / 44100.0;
+		item["chip"] = event.chip_type == 0 ? String("SN76489") : (event.chip_type == 2 ? String("YM2612") : String("other"));
 		item["chip_type"] = (int)event.chip_type;
 		item["chip_id"] = (int)event.chip_id;
 		item["port"] = (int)event.port;
