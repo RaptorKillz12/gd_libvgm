@@ -4,7 +4,7 @@
 	branch = 4.5
 [submodule "thirdparty/libvgm"]
 	path = thirdparty/libvgm
-	url = https://github.com/PurpBatBoi/libvgm.git
+	url = https://github.com/RaptorKillz12/libvgm.git
 	branch = godot_libvgm
 [submodule "thirdparty/zlib"]
 	path = thirdparty/zlib
