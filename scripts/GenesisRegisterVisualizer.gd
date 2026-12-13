@@ -2,7 +2,7 @@ extends Control
 class_name GenesisRegisterVisualizer
 
 ## Compact Genesis sound-test monitor: six FM lanes and four PSG lanes.
-## Feed decoded events from VGMNoteEventParser.consume_live_register_writes().
+## Feed decoded events from VGMNoteEventParser.decode_live_register_writes().
 const LANE_NAMES: Array[String] = ["FM 1", "FM 2", "FM 3", "FM 4", "FM 5", "FM 6", "PSG 1", "PSG 2", "PSG 3", "NOISE"]
 const EVENT_HOLD_SECONDS := 0.18
 const LEFT_GUTTER := 48.0
