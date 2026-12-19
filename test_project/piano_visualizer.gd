@@ -325,13 +325,23 @@ func _draw() -> void:
 
 
 func _draw_roll(roll_bottom: float) -> void:
-    var note_count := last_midi_note - first_midi_note + 1
-    var note_width := size.x / float(note_count)
-
+    var white_count := 0
     for midi in range(first_midi_note, last_midi_note + 1):
-        var x := float(midi - first_midi_note) * note_width
+        if not _is_black(midi):
+            white_count += 1
+    var white_width := size.x / float(maxi(white_count, 1))
+
+    # Draw the roll's vertical guides at the same white-key boundaries used
+    # by the keyboard below. This keeps every note column registered to a key.
+    var white_index := 0
+    for midi in range(first_midi_note, last_midi_note + 1):
+        if _is_black(midi):
+            continue
+        var x := float(white_index) * white_width
         var line_color := Color("#444b60") if midi % 12 == 0 else Color("#252b3a")
         draw_line(Vector2(x, 22), Vector2(x, roll_bottom), line_color, 1.0)
+        white_index += 1
+    draw_line(Vector2(size.x, 22), Vector2(size.x, roll_bottom), Color("#252b3a"), 1.0)
 
     for note in _notes:
         var midi := int(note.midi)
@@ -344,13 +354,28 @@ func _draw_roll(roll_bottom: float) -> void:
             duration = float(note.end) - float(note.start)
         var height := maxf(duration * fall_speed, 9.0)
         var y := 22.0 + age * fall_speed
-        var x := float(midi - first_midi_note) * note_width
-        var rect := Rect2(Vector2(x + 1.0, y - height),
-            Vector2(maxf(note_width - 2.0, 1.0), height))
+        var key_bounds := _get_key_x_bounds(midi, white_width)
+        var rect := Rect2(
+            Vector2(key_bounds.x + 1.0, y - height),
+            Vector2(maxf(key_bounds.y - 2.0, 1.0), height)
+        )
         if rect.end.y < 22.0 or rect.position.y > roll_bottom:
             continue
         draw_rect(rect, CHANNEL_COLORS[lane])
         draw_rect(rect, CHANNEL_COLORS[lane].lightened(0.25), false, 1.0)
+
+
+func _get_key_x_bounds(midi: int, white_width: float) -> Vector2:
+    var preceding_white := 0
+    for key in range(first_midi_note, midi):
+        if not _is_black(key):
+            preceding_white += 1
+
+    if _is_black(midi):
+        var black_width := white_width * 0.62
+        return Vector2(preceding_white * white_width - black_width * 0.5, black_width)
+
+    return Vector2(preceding_white * white_width, white_width)
 
 
 func _draw_keyboard(roll_bottom: float) -> void:
