@@ -145,7 +145,21 @@ func _consume_event(event: Dictionary) -> void:
         _notes.append(note)
         _active[id] = note
     elif kind == "pitch_change":
-        if _active.has(id) and midi >= first_midi_note and midi <= last_midi_note:
+        if midi < first_midi_note or midi > last_midi_note:
+            return
+
+        # PSG tone channels can receive their volume-enable write before their
+        # frequency is initialized. In that case the parser's first event is a
+        # pitch_change rather than note_on. Start a visible note in that case.
+        if not _active.has(id):
+            _notes.append({
+                "midi": midi,
+                "lane": lane,
+                "start": _clock,
+                "end": -1.0
+            })
+            _active[id] = _notes.back()
+        else:
             var old_note: Dictionary = _active[id]
             if midi != int(old_note.midi):
                 old_note.end = _clock
