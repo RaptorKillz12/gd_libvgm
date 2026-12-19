@@ -5,7 +5,7 @@ extends Control
 
 const NOTE_PARSER = preload("res://VGMNoteEventParser.gd")
 
-@export var player_path: NodePath = ^"../AudioStreamPlayer"
+@export var player_path: NodePath
 @export_range(24, 60, 1) var first_midi_note := 36
 @export_range(60, 108, 1) var last_midi_note := 96
 @export_range(60.0, 900.0, 10.0) var fall_speed := 260.0
@@ -34,16 +34,41 @@ var _status := "Waiting for VGM playback"
 
 
 func _ready() -> void:
-    _player = get_node_or_null(player_path) as AudioStreamPlayer
-    if _player == null:
-        _status = "AudioStreamPlayer not found: " + str(player_path)
-        push_error("VGMPianoVisualizer: " + _status)
-        set_process(false)
-        queue_redraw()
-        return
     _parser = NOTE_PARSER.new()
-    _player.finished.connect(_on_player_finished)
+    _player = _find_vgm_player()
+    if _player != null:
+        _connect_player_finished()
+    else:
+        _status = "Searching for a playing VGM AudioStreamPlayer..."
     set_process(true)
+    queue_redraw()
+
+
+func _find_vgm_player() -> AudioStreamPlayer:
+    # A manually entered NodePath is optional. No Inspector drag-and-drop is needed.
+    if not player_path.is_empty():
+        var assigned := get_node_or_null(player_path) as AudioStreamPlayer
+        if assigned != null:
+            return assigned
+
+    # Search the running scene for an AudioStreamPlayer whose playback exposes
+    # gd_libvgm's register-write polling method. Ignore ordinary audio players.
+    var players := get_tree().root.find_children("*", "AudioStreamPlayer", true, false)
+    for candidate in players:
+        var audio_player := candidate as AudioStreamPlayer
+        if audio_player == null or not audio_player.playing:
+            continue
+        if not audio_player.has_stream_playback():
+            continue
+        var playback := audio_player.get_stream_playback()
+        if playback != null and playback.has_method("poll_register_writes"):
+            return audio_player
+    return null
+
+
+func _connect_player_finished() -> void:
+    if _player != null and not _player.finished.is_connected(_on_player_finished):
+        _player.finished.connect(_on_player_finished)
 
 
 func _on_player_finished() -> void:
@@ -55,8 +80,18 @@ func _on_player_finished() -> void:
 
 
 func _process(delta: float) -> void:
-    if _player == null or not _player.playing or not _player.has_stream_playback():
+    if _player == null or not is_instance_valid(_player):
+        _player = _find_vgm_player()
+        if _player != null:
+            _connect_player_finished()
+        else:
+            _status = "Searching for a playing VGM AudioStreamPlayer..."
+            queue_redraw()
+            return
+
+    if not _player.playing or not _player.has_stream_playback():
         _status = "Waiting for VGM playback"
+        queue_redraw()
         return
 
     var current_playback: Object = _player.get_stream_playback()
