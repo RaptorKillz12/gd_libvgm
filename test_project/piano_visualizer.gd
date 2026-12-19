@@ -177,7 +177,7 @@ func _draw_roll(roll_bottom: float) -> void:
         var height := maxf(duration * fall_speed, 9.0)
         var y := 22.0 + age * fall_speed
         var x := float(midi - first_midi_note) * note_width
-        var rect := Rect2(Vector2(x + 1.0, y),
+        var rect := Rect2(Vector2(x + 1.0, y - height),
             Vector2(maxf(note_width - 2.0, 1.0), height))
         if rect.end.y < 22.0 or rect.position.y > roll_bottom:
             continue
