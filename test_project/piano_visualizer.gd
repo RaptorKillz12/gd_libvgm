@@ -102,11 +102,12 @@ func _refresh_channel_mapping() -> void:
         if base_lane < 0:
             continue
 
-        var names: PackedStringArray = song.call("get_channel_names", device)
-        for channel in range(names.size()):
+        # Use the chip's hardware channel count rather than relying on the
+        # returned display-name array. SN76496 exposes four channels:
+        # three tone generators and one noise generator.
+        var channel_count := 6 if base_lane == 0 else 4
+        for channel in range(channel_count):
             var lane := base_lane + channel
-            if lane >= 10:
-                continue
             _lane_devices[lane] = device
             _lane_channels[lane] = channel
 
@@ -131,11 +132,15 @@ func _on_channel_toggled(enabled: bool, lane: int) -> void:
         _player.set(parameter, mask)
 
     if not enabled:
+        # Erase after collecting IDs so dictionary iteration stays stable.
+        var ids_to_close: Array = []
         for id in _active.keys():
             var note: Dictionary = _active[id]
             if int(note.lane) == lane:
                 note.end = _clock
-                _active.erase(id)
+                ids_to_close.append(id)
+        for id in ids_to_close:
+            _active.erase(id)
     queue_redraw()
 
 
