@@ -11,6 +11,7 @@ const NOTE_PARSER = preload("res://VGMNoteEventParser.gd")
 @export_range(60.0, 900.0, 10.0) var fall_speed := 260.0
 @export_range(50.0, 180.0, 1.0) var keyboard_height := 88.0
 @export var show_note_names := true
+@export var show_channel_controls := true
 
 const CHANNEL_COLORS: Array[Color] = [
     Color("#ff6262"), Color("#ffad42"), Color("#ffe45e"),
@@ -31,16 +32,110 @@ var _active: Dictionary = {}
 var _notes: Array[Dictionary] = []
 var _key_lights: Dictionary = {}
 var _status := "Waiting for VGM playback"
+var _lane_enabled: Array[bool] = []
+var _lane_devices: Array[int] = []
+var _lane_channels: Array[int] = []
+var _channel_grid: GridContainer
+var _stream: Resource
 
 
 func _ready() -> void:
     _parser = NOTE_PARSER.new()
+    _lane_enabled.resize(10)
+    _lane_devices.resize(10)
+    _lane_channels.resize(10)
+    for i in range(10):
+        _lane_enabled[i] = true
+        _lane_devices[i] = -1
+        _lane_channels[i] = -1
+    _create_channel_controls()
     _player = _find_vgm_player()
     if _player != null:
         _connect_player_finished()
     else:
         _status = "Searching for a playing VGM AudioStreamPlayer..."
     set_process(true)
+    queue_redraw()
+
+
+func _create_channel_controls() -> void:
+    if not show_channel_controls:
+        return
+    _channel_grid = GridContainer.new()
+    _channel_grid.columns = 5
+    _channel_grid.position = Vector2(8, 26)
+    _channel_grid.add_theme_constant_override("h_separation", 5)
+    _channel_grid.add_theme_constant_override("v_separation", 2)
+    add_child(_channel_grid)
+
+    for lane in range(10):
+        var toggle := CheckButton.new()
+        toggle.text = CHANNEL_NAMES[lane]
+        toggle.button_pressed = true
+        toggle.focus_mode = Control.FOCUS_NONE
+        toggle.add_theme_font_size_override("font_size", 11)
+        toggle.toggled.connect(_on_channel_toggled.bind(lane))
+        _channel_grid.add_child(toggle)
+
+
+func _refresh_channel_mapping() -> void:
+    if _player == null:
+        return
+    var song := _player.stream
+    if song == null or not song.has_method("get_device_count"):
+        return
+    if song == _stream:
+        return
+    _stream = song
+
+    for lane in range(10):
+        _lane_devices[lane] = -1
+        _lane_channels[lane] = -1
+
+    for device in range(int(song.call("get_device_count"))):
+        var chip_name := str(song.call("get_device_name", device)).to_upper()
+        var base_lane := -1
+        if chip_name.contains("YM2612"):
+            base_lane = 0
+        elif chip_name.contains("SN764"):
+            base_lane = 6
+        if base_lane < 0:
+            continue
+
+        var names: PackedStringArray = song.call("get_channel_names", device)
+        for channel in range(names.size()):
+            var lane := base_lane + channel
+            if lane >= 10:
+                continue
+            _lane_devices[lane] = device
+            _lane_channels[lane] = channel
+
+    if _channel_grid != null:
+        for lane in range(10):
+            var toggle := _channel_grid.get_child(lane) as CheckButton
+            toggle.disabled = _lane_devices[lane] < 0
+
+
+func _on_channel_toggled(enabled: bool, lane: int) -> void:
+    _lane_enabled[lane] = enabled
+    var device := _lane_devices[lane]
+    var channel := _lane_channels[lane]
+    if device >= 0 and channel >= 0 and _player != null:
+        var parameter := "parameters/chip_%d_muted_channels" % device
+        var mask := int(_player.get(parameter))
+        var bit := 1 << channel
+        if enabled:
+            mask &= ~bit
+        else:
+            mask |= bit
+        _player.set(parameter, mask)
+
+    if not enabled:
+        for id in _active.keys():
+            var note: Dictionary = _active[id]
+            if int(note.lane) == lane:
+                note.end = _clock
+                _active.erase(id)
     queue_redraw()
 
 
@@ -108,6 +203,7 @@ func _process(delta: float) -> void:
         _key_lights.clear()
 
     _clock += delta
+    _refresh_channel_mapping()
     var writes: Array = _playback.call("poll_register_writes")
     if not writes.is_empty():
         var events: Array[Dictionary] = _parser.decode_live_register_writes(writes)
@@ -132,6 +228,12 @@ func _consume_event(event: Dictionary) -> void:
     var id := "%s:%d:%d" % [
         chip, int(event.get("instance", 0)), channel
     ]
+    if not _lane_enabled[lane]:
+        if _active.has(id):
+            var muted_note: Dictionary = _active[id]
+            muted_note.end = _clock
+            _active.erase(id)
+        return
 
     if kind == "note_on":
         if midi < first_midi_note or midi > last_midi_note:
@@ -217,7 +319,7 @@ func _draw_roll(roll_bottom: float) -> void:
     for note in _notes:
         var midi := int(note.midi)
         var lane := int(note.lane)
-        if midi < first_midi_note or midi > last_midi_note:
+        if midi < first_midi_note or midi > last_midi_note or not _lane_enabled[lane]:
             continue
         var age := _clock - float(note.start)
         var duration := _clock - float(note.start)
