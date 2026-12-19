@@ -95,16 +95,28 @@ func _refresh_channel_mapping() -> void:
     for device in range(int(song.call("get_device_count"))):
         var chip_name := str(song.call("get_device_name", device)).to_upper()
         var base_lane := -1
-        if chip_name.contains("YM2612"):
+        if chip_name.contains("YM2612") or chip_name.contains("YM3438"):
             base_lane = 0
-        elif chip_name.contains("SN764"):
+        elif chip_name.contains("SN764") or chip_name.contains("PSG") or chip_name.contains("76496"):
             base_lane = 6
+
+        # Some libvgm builds report the PSG under a less specific device name.
+        # For a Genesis VGM, use the non-YM device as the PSG fallback.
+        if base_lane < 0:
+            var is_ym_device := false
+            for other_device in range(int(song.call("get_device_count"))):
+                var other_name := str(song.call("get_device_name", other_device)).to_upper()
+                if other_name.contains("YM2612") or other_name.contains("YM3438"):
+                    is_ym_device = true
+                    break
+            if not is_ym_device and int(song.call("get_device_count")) == 1:
+                base_lane = 6
+
         if base_lane < 0:
             continue
 
-        # Use the chip's hardware channel count rather than relying on the
-        # returned display-name array. SN76496 exposes four channels:
-        # three tone generators and one noise generator.
+        # Genesis exposes six YM channels or four PSG channels
+        # (three tone generators plus noise).
         var channel_count := 6 if base_lane == 0 else 4
         for channel in range(channel_count):
             var lane := base_lane + channel
